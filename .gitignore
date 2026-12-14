@@ -125,7 +125,6 @@ dmypy.json
 # Yarn cache
 .yarn/
 untitled1.gd.json
-yarn.lock
 untitled2.gd.json
 untitled.gd.json
 untitled5.gd.json
