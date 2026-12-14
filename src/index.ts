@@ -72,8 +72,12 @@ export class GalyleoURLFactory {
    * Falls back to [publishServer] when no explicit servers are configured.
    */
   get resolvedTableServers(): string[] {
-    if (this.tableServers.length > 0) return this.tableServers;
-    if (this.publishServer.trim()) return [this.publishServer.trim()];
+    if (this.tableServers.length > 0) {
+      return this.tableServers;
+    }
+    if (this.publishServer.trim()) {
+      return [this.publishServer.trim()];
+    }
     return [];
   }
 }
@@ -88,12 +92,14 @@ export const galyleoIcon = new LabIcon({
 
 export const claudeIcon = new LabIcon({
   name: 'galyleo:claude',
-  svgstr: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="10" fill="#D4865A"/><path d="M32 10 L38 28 L56 28 L42 38 L48 56 L32 46 L16 56 L22 38 L8 28 L26 28 Z" fill="none" stroke="white" stroke-width="3" stroke-linejoin="round"/><circle cx="32" cy="32" r="6" fill="white"/></svg>'
+  svgstr:
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="10" fill="#D4865A"/><path d="M32 10 L38 28 L56 28 L42 38 L48 56 L32 46 L16 56 L22 38 L8 28 L26 28 Z" fill="none" stroke="white" stroke-width="3" stroke-linejoin="round"/><circle cx="32" cy="32" r="6" fill="white"/></svg>'
 });
 
 export const codexIcon = new LabIcon({
   name: 'galyleo:codex',
-  svgstr: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="10" fill="#10A37F"/><polyline points="20,22 8,32 20,42" fill="none" stroke="white" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><polyline points="44,22 56,32 44,42" fill="none" stroke="white" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><line x1="38" y1="16" x2="26" y2="48" stroke="white" stroke-width="4.5" stroke-linecap="round"/></svg>'
+  svgstr:
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="10" fill="#10A37F"/><polyline points="20,22 8,32 20,42" fill="none" stroke="white" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><polyline points="44,22 56,32 44,42" fill="none" stroke="white" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><line x1="38" y1="16" x2="26" y2="48" stroke="white" stroke-width="4.5" stroke-linecap="round"/></svg>'
 });
 
 export const galyleoFileType: DocumentRegistry.IFileType = {
@@ -134,7 +140,9 @@ async function fetchEnvVars(): Promise<Record<string, string>> {
       method: 'GET',
       credentials: 'same-origin'
     });
-    if (!response.ok) return {};
+    if (!response.ok) {
+      return {};
+    }
     return await response.json();
   } catch {
     return {};
@@ -205,36 +213,42 @@ const plugin: JupyterFrontEndPlugin<void> = {
 
     // Resolve publishServer: manual setting override → /env endpoint → PageConfig derivation.
     // The manual setting is an escape hatch for standalone/non-Hub use only.
-    settingRegistry.load(PLUGIN_ID).then(settings => {
-      const applySettings = () => {
-        galyleoURLFactory.tableServers =
-          (settings.get('tableServers').composite as string[]) ?? [];
-        const manualPublishServer =
-          (settings.get('publishServer').composite as string) ?? '';
-        if (manualPublishServer) {
-          galyleoURLFactory.publishServer = manualPublishServer;
-          galyleoURLFactory.studioURL = (settings.default('studioURL') as string) ?? '';
-        } else {
-          fetchEnvVars().then(envVars => {
-            const galyleoServer = envVars['galyleoServer'];
-            if (galyleoServer) {
-              galyleoURLFactory.publishServer = galyleoServer;
-            } else {
-              const hubHost =
-                PageConfig.getOption('hubHost') || window.location.origin;
-              galyleoURLFactory.publishServer = `${hubHost}/services/galyleo`;
-            }
-            const studioURL = envVars['galyleoStudioURL'];
-            galyleoURLFactory.studioURL = (studioURL || (settings.default('studioURL') as string)) ?? '';
-          });
-        }
-      };
-      applySettings();
-      settings.changed.connect(applySettings);
-    }).catch(() => {
-      const hubHost = PageConfig.getOption('hubHost') || window.location.origin;
-      galyleoURLFactory.publishServer = `${hubHost}/services/galyleo`;
-    });
+    settingRegistry
+      .load(PLUGIN_ID)
+      .then(settings => {
+        const applySettings = () => {
+          galyleoURLFactory.tableServers =
+            (settings.get('tableServers').composite as string[]) ?? [];
+          const manualPublishServer =
+            (settings.get('publishServer').composite as string) ?? '';
+          if (manualPublishServer) {
+            galyleoURLFactory.publishServer = manualPublishServer;
+            galyleoURLFactory.studioURL =
+              (settings.default('studioURL') as string) ?? '';
+          } else {
+            fetchEnvVars().then(envVars => {
+              const galyleoServer = envVars['galyleoServer'];
+              if (galyleoServer) {
+                galyleoURLFactory.publishServer = galyleoServer;
+              } else {
+                const hubHost =
+                  PageConfig.getOption('hubHost') || window.location.origin;
+                galyleoURLFactory.publishServer = `${hubHost}/services/galyleo`;
+              }
+              const studioURL = envVars['galyleoStudioURL'];
+              galyleoURLFactory.studioURL =
+                (studioURL || (settings.default('studioURL') as string)) ?? '';
+            });
+          }
+        };
+        applySettings();
+        settings.changed.connect(applySettings);
+      })
+      .catch(() => {
+        const hubHost =
+          PageConfig.getOption('hubHost') || window.location.origin;
+        galyleoURLFactory.publishServer = `${hubHost}/services/galyleo`;
+      });
 
     const { commands, serviceManager } = app;
     const fileBrowser = browserFactory.tracker.currentWidget;
@@ -242,11 +256,14 @@ const plugin: JupyterFrontEndPlugin<void> = {
 
     app.docRegistry.addFileType(galyleoType);
 
-    const galyleoPanelFactory = new GalyleoPanelFactory({
-      name: 'Galyleo Editor',
-      fileTypes: [galyleoType.name],
-      defaultFor: [galyleoType.name]
-    }, app.serviceManager);
+    const galyleoPanelFactory = new GalyleoPanelFactory(
+      {
+        name: 'Galyleo Editor',
+        fileTypes: [galyleoType.name],
+        defaultFor: [galyleoType.name]
+      },
+      app.serviceManager
+    );
     app.docRegistry.addWidgetFactory(galyleoPanelFactory);
 
     const CREATE_NEW = 'galyleo:create-new';
@@ -394,7 +411,10 @@ const plugin: JupyterFrontEndPlugin<void> = {
       label: 'Claude Code',
       caption: 'Open Claude Code in a terminal',
       icon: claudeIcon,
-      execute: () => app.commands.execute('terminal:create-new', { initialCommand: 'claude\n' })
+      execute: () =>
+        app.commands.execute('terminal:create-new', {
+          initialCommand: 'claude\n'
+        })
     });
 
     const OPEN_CODEX = 'galyleo:open-codex';
@@ -402,7 +422,10 @@ const plugin: JupyterFrontEndPlugin<void> = {
       label: 'Codex',
       caption: 'Open OpenAI Codex in a terminal',
       icon: codexIcon,
-      execute: () => app.commands.execute('terminal:create-new', { initialCommand: 'codex\n' })
+      execute: () =>
+        app.commands.execute('terminal:create-new', {
+          initialCommand: 'codex\n'
+        })
     });
 
     launcher.add({ command: CREATE_NEW, category: 'Other', rank: 1 });

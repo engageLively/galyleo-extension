@@ -14,7 +14,10 @@ export class GalyleoPanel extends IFrame {
   private _messageListener: (event: MessageEvent) => void;
   private _isReady: boolean = false;
 
-  constructor(context: DocumentRegistry.IContext<DocumentModel>, serviceManager: ServiceManager.IManager) {
+  constructor(
+    context: DocumentRegistry.IContext<DocumentModel>,
+    serviceManager: ServiceManager.IManager
+  ) {
     super({
       sandbox: [
         'allow-scripts',
@@ -121,11 +124,19 @@ export class GalyleoPanel extends IFrame {
 
       'galyleo:openFile': async (evt: MessageEvent) => {
         const { payload } = evt.data;
-        if (!payload?.path) return;
+        if (!payload?.path) {
+          return;
+        }
         try {
-          const file = await this._serviceManager.contents.get(payload.path, { content: true });
-          const dashboardObject = file.content ? JSON.parse(file.content as string) : {};
-          this._postMessage('galyleo:loadContent', { content: dashboardObject });
+          const file = await this._serviceManager.contents.get(payload.path, {
+            content: true
+          });
+          const dashboardObject = file.content
+            ? JSON.parse(file.content as string)
+            : {};
+          this._postMessage('galyleo:loadContent', {
+            content: dashboardObject
+          });
         } catch (err) {
           console.error('galyleo:openFile failed:', err);
         }
@@ -133,9 +144,13 @@ export class GalyleoPanel extends IFrame {
 
       'galyleo:listDashboards': async () => {
         try {
-          const listing = await this._serviceManager.contents.get('', { content: true });
+          const listing = await this._serviceManager.contents.get('', {
+            content: true
+          });
           const dashboards = (listing.content as any[])
-            .filter((f: any) => f.type === 'file' && f.name.endsWith('.gd.json'))
+            .filter(
+              (f: any) => f.type === 'file' && f.name.endsWith('.gd.json')
+            )
             .map((f: any) => ({ name: f.name, path: f.path }));
           this._postMessage('galyleo:dashboardList', { dashboards });
         } catch {
