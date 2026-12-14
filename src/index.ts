@@ -13,6 +13,7 @@ import {
 } from '@jupyterlab/docregistry';
 import { ISettingRegistry } from '@jupyterlab/settingregistry';
 import { GalyleoPanel } from './widget';
+import { GalyleoServers, resolveServers } from './servers';
 import { LabIcon, IFrame } from '@jupyterlab/ui-components';
 import { PageConfig } from '@jupyterlab/coreutils';
 import { Menu } from '@lumino/widgets';
@@ -41,17 +42,15 @@ export const mainAreaIframe = (url: string, label: string, id: string): any => {
   return widget;
 };
 
-export class GalyleoURLFactory {
+/**
+ * The servers the studio is opened with (see servers.ts), plus the studio
+ * URL, which depends on the user's language.
+ */
+export class GalyleoURLFactory extends GalyleoServers {
   private _translator: ITranslator;
 
-  /** Configured studio URL — empty means use the bundled editor. */
-  studioURL = '';
-  /** Base URL of the publish / SDTP server. */
-  publishServer = '';
-  /** Additional SDTP table server URLs. */
-  tableServers: string[] = [];
-
   constructor(translator: ITranslator) {
+    super();
     this._translator = translator;
   }
 
@@ -65,20 +64,6 @@ export class GalyleoURLFactory {
   /** Effective studio URL: configured value or built-in fallback. */
   get resolvedStudioURL(): string {
     return this.studioURL.trim() || this.builtinStudioURL;
-  }
-
-  /**
-   * Effective table server list.
-   * Falls back to [publishServer] when no explicit servers are configured.
-   */
-  get resolvedTableServers(): string[] {
-    if (this.tableServers.length > 0) {
-      return this.tableServers;
-    }
-    if (this.publishServer.trim()) {
-      return [this.publishServer.trim()];
-    }
-    return [];
   }
 }
 
@@ -211,43 +196,34 @@ const plugin: JupyterFrontEndPlugin<void> = {
     galyleoURLFactory = new GalyleoURLFactory(translator);
     console.log('JupyterLab extension galyleo_extension is activated!');
 
-    // Resolve publishServer: manual setting override → /env endpoint → PageConfig derivation.
-    // The manual setting is an escape hatch for standalone/non-Hub use only.
+    // Resolve the servers: manual setting override → /env endpoint → Hub
+    // host (see resolveServers). The widget waits on galyleoURLFactory.ready,
+    // so a studio opened during startup still gets them (#3).
+    const hubHost = PageConfig.getOption('hubHost') || window.location.origin;
     settingRegistry
       .load(PLUGIN_ID)
       .then(settings => {
-        const applySettings = () => {
-          galyleoURLFactory.tableServers =
-            (settings.get('tableServers').composite as string[]) ?? [];
-          const manualPublishServer =
-            (settings.get('publishServer').composite as string) ?? '';
-          if (manualPublishServer) {
-            galyleoURLFactory.publishServer = manualPublishServer;
-            galyleoURLFactory.studioURL =
-              (settings.default('studioURL') as string) ?? '';
-          } else {
-            fetchEnvVars().then(envVars => {
-              const galyleoServer = envVars['galyleoServer'];
-              if (galyleoServer) {
-                galyleoURLFactory.publishServer = galyleoServer;
-              } else {
-                const hubHost =
-                  PageConfig.getOption('hubHost') || window.location.origin;
-                galyleoURLFactory.publishServer = `${hubHost}/services/galyleo`;
-              }
-              const studioURL = envVars['galyleoStudioURL'];
-              galyleoURLFactory.studioURL =
-                (studioURL || (settings.default('studioURL') as string)) ?? '';
-            });
-          }
-        };
-        applySettings();
-        settings.changed.connect(applySettings);
+        const applySettings = () =>
+          resolveServers(
+            galyleoURLFactory,
+            {
+              manualPublishServer:
+                (settings.get('publishServer').composite as string) ?? '',
+              tableServers:
+                (settings.get('tableServers').composite as string[]) ?? [],
+              defaultStudioURL: (settings.default('studioURL') as string) ?? ''
+            },
+            fetchEnvVars,
+            hubHost
+          );
+        applySettings().finally(() => galyleoURLFactory.markReady());
+        settings.changed.connect(() => {
+          void applySettings();
+        });
       })
       .catch(() => {
-        const hubHost =
-          PageConfig.getOption('hubHost') || window.location.origin;
         galyleoURLFactory.publishServer = `${hubHost}/services/galyleo`;
+        galyleoURLFactory.markReady();
       });
 
     const { commands, serviceManager } = app;

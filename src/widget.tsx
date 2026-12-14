@@ -53,9 +53,9 @@ export class GalyleoPanel extends IFrame {
       this._model.contentChanged.connect(this._onContentChanged);
     });
 
-    // Defer src until the microtask queue drains so settingRegistry.load()
-    // has time to populate galyleoURLFactory before we read it.
-    Promise.resolve().then(() => {
+    // Set src only once the extension knows its servers (settings and /env
+    // are both asynchronous); before that the studio would get none (#3).
+    void galyleoURLFactory.ready.then(() => {
       const studioURL = galyleoURLFactory.resolvedStudioURL;
       const params = new URLSearchParams();
       params.set('instanceId', this._instanceId);

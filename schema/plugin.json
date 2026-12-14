@@ -20,7 +20,7 @@
       "description": "List of SDTP table server base URLs available in the editor. If empty, publishServer is used as the sole table server.",
       "type": "array",
       "items": { "type": "string" },
-      "default": ["http://localhost:5000"]
+      "default": []
     }
   },
   "additionalProperties": false
