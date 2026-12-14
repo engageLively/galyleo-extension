@@ -13,6 +13,7 @@ import {
 } from '@jupyterlab/docregistry';
 import { ISettingRegistry } from '@jupyterlab/settingregistry';
 import { GalyleoPanel } from './widget';
+import { GalyleoServers, resolveServers } from './servers';
 import { LabIcon, IFrame } from '@jupyterlab/ui-components';
 import { PageConfig } from '@jupyterlab/coreutils';
 import { Menu } from '@lumino/widgets';
@@ -41,17 +42,15 @@ export const mainAreaIframe = (url: string, label: string, id: string): any => {
   return widget;
 };
 
-export class GalyleoURLFactory {
+/**
+ * The servers the studio is opened with (see servers.ts), plus the studio
+ * URL, which depends on the user's language.
+ */
+export class GalyleoURLFactory extends GalyleoServers {
   private _translator: ITranslator;
 
-  /** Configured studio URL — empty means use the bundled editor. */
-  studioURL = '';
-  /** Base URL of the publish / SDTP server. */
-  publishServer = '';
-  /** Additional SDTP table server URLs. */
-  tableServers: string[] = [];
-
   constructor(translator: ITranslator) {
+    super();
     this._translator = translator;
   }
 
@@ -66,16 +65,6 @@ export class GalyleoURLFactory {
   get resolvedStudioURL(): string {
     return this.studioURL.trim() || this.builtinStudioURL;
   }
-
-  /**
-   * Effective table server list.
-   * Falls back to [publishServer] when no explicit servers are configured.
-   */
-  get resolvedTableServers(): string[] {
-    if (this.tableServers.length > 0) return this.tableServers;
-    if (this.publishServer.trim()) return [this.publishServer.trim()];
-    return [];
-  }
 }
 
 export let galyleoURLFactory: GalyleoURLFactory;
@@ -88,12 +77,14 @@ export const galyleoIcon = new LabIcon({
 
 export const claudeIcon = new LabIcon({
   name: 'galyleo:claude',
-  svgstr: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="10" fill="#D4865A"/><path d="M32 10 L38 28 L56 28 L42 38 L48 56 L32 46 L16 56 L22 38 L8 28 L26 28 Z" fill="none" stroke="white" stroke-width="3" stroke-linejoin="round"/><circle cx="32" cy="32" r="6" fill="white"/></svg>'
+  svgstr:
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="10" fill="#D4865A"/><path d="M32 10 L38 28 L56 28 L42 38 L48 56 L32 46 L16 56 L22 38 L8 28 L26 28 Z" fill="none" stroke="white" stroke-width="3" stroke-linejoin="round"/><circle cx="32" cy="32" r="6" fill="white"/></svg>'
 });
 
 export const codexIcon = new LabIcon({
   name: 'galyleo:codex',
-  svgstr: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="10" fill="#10A37F"/><polyline points="20,22 8,32 20,42" fill="none" stroke="white" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><polyline points="44,22 56,32 44,42" fill="none" stroke="white" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><line x1="38" y1="16" x2="26" y2="48" stroke="white" stroke-width="4.5" stroke-linecap="round"/></svg>'
+  svgstr:
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="10" fill="#10A37F"/><polyline points="20,22 8,32 20,42" fill="none" stroke="white" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><polyline points="44,22 56,32 44,42" fill="none" stroke="white" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><line x1="38" y1="16" x2="26" y2="48" stroke="white" stroke-width="4.5" stroke-linecap="round"/></svg>'
 });
 
 export const galyleoFileType: DocumentRegistry.IFileType = {
@@ -134,7 +125,9 @@ async function fetchEnvVars(): Promise<Record<string, string>> {
       method: 'GET',
       credentials: 'same-origin'
     });
-    if (!response.ok) return {};
+    if (!response.ok) {
+      return {};
+    }
     return await response.json();
   } catch {
     return {};
@@ -203,38 +196,35 @@ const plugin: JupyterFrontEndPlugin<void> = {
     galyleoURLFactory = new GalyleoURLFactory(translator);
     console.log('JupyterLab extension galyleo_extension is activated!');
 
-    // Resolve publishServer: manual setting override → /env endpoint → PageConfig derivation.
-    // The manual setting is an escape hatch for standalone/non-Hub use only.
-    settingRegistry.load(PLUGIN_ID).then(settings => {
-      const applySettings = () => {
-        galyleoURLFactory.tableServers =
-          (settings.get('tableServers').composite as string[]) ?? [];
-        const manualPublishServer =
-          (settings.get('publishServer').composite as string) ?? '';
-        if (manualPublishServer) {
-          galyleoURLFactory.publishServer = manualPublishServer;
-          galyleoURLFactory.studioURL = (settings.default('studioURL') as string) ?? '';
-        } else {
-          fetchEnvVars().then(envVars => {
-            const galyleoServer = envVars['galyleoServer'];
-            if (galyleoServer) {
-              galyleoURLFactory.publishServer = galyleoServer;
-            } else {
-              const hubHost =
-                PageConfig.getOption('hubHost') || window.location.origin;
-              galyleoURLFactory.publishServer = `${hubHost}/services/galyleo`;
-            }
-            const studioURL = envVars['galyleoStudioURL'];
-            galyleoURLFactory.studioURL = (studioURL || (settings.default('studioURL') as string)) ?? '';
-          });
-        }
-      };
-      applySettings();
-      settings.changed.connect(applySettings);
-    }).catch(() => {
-      const hubHost = PageConfig.getOption('hubHost') || window.location.origin;
-      galyleoURLFactory.publishServer = `${hubHost}/services/galyleo`;
-    });
+    // Resolve the servers: manual setting override → /env endpoint → Hub
+    // host (see resolveServers). The widget waits on galyleoURLFactory.ready,
+    // so a studio opened during startup still gets them (#3).
+    const hubHost = PageConfig.getOption('hubHost') || window.location.origin;
+    settingRegistry
+      .load(PLUGIN_ID)
+      .then(settings => {
+        const applySettings = () =>
+          resolveServers(
+            galyleoURLFactory,
+            {
+              manualPublishServer:
+                (settings.get('publishServer').composite as string) ?? '',
+              tableServers:
+                (settings.get('tableServers').composite as string[]) ?? [],
+              defaultStudioURL: (settings.default('studioURL') as string) ?? ''
+            },
+            fetchEnvVars,
+            hubHost
+          );
+        applySettings().finally(() => galyleoURLFactory.markReady());
+        settings.changed.connect(() => {
+          void applySettings();
+        });
+      })
+      .catch(() => {
+        galyleoURLFactory.publishServer = `${hubHost}/services/galyleo`;
+        galyleoURLFactory.markReady();
+      });
 
     const { commands, serviceManager } = app;
     const fileBrowser = browserFactory.tracker.currentWidget;
@@ -242,11 +232,14 @@ const plugin: JupyterFrontEndPlugin<void> = {
 
     app.docRegistry.addFileType(galyleoType);
 
-    const galyleoPanelFactory = new GalyleoPanelFactory({
-      name: 'Galyleo Editor',
-      fileTypes: [galyleoType.name],
-      defaultFor: [galyleoType.name]
-    }, app.serviceManager);
+    const galyleoPanelFactory = new GalyleoPanelFactory(
+      {
+        name: 'Galyleo Editor',
+        fileTypes: [galyleoType.name],
+        defaultFor: [galyleoType.name]
+      },
+      app.serviceManager
+    );
     app.docRegistry.addWidgetFactory(galyleoPanelFactory);
 
     const CREATE_NEW = 'galyleo:create-new';
@@ -389,12 +382,23 @@ const plugin: JupyterFrontEndPlugin<void> = {
     palette.addItem({ command: SAVE_ACTIVE, category: 'Galyleo' });
     palette.addItem({ command: OPEN_HELP, category: 'Galyleo' });
 
+    const runInNewTerminal = async (command: string): Promise<void> => {
+      const widget = await commands.execute('terminal:create-new');
+      // 'terminal:create-new' has no way to pass an initial command, so send
+      // it as stdin once the terminal session exists; TerminalConnection
+      // queues sends until its websocket is actually connected.
+      (widget as any).content.session.send({
+        type: 'stdin',
+        content: [`${command}\r`]
+      });
+    };
+
     const OPEN_CLAUDE = 'galyleo:open-claude';
     commands.addCommand(OPEN_CLAUDE, {
       label: 'Claude Code',
       caption: 'Open Claude Code in a terminal',
       icon: claudeIcon,
-      execute: () => app.commands.execute('terminal:create-new', { initialCommand: 'claude\n' })
+      execute: () => runInNewTerminal('claude')
     });
 
     const OPEN_CODEX = 'galyleo:open-codex';
@@ -402,7 +406,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
       label: 'Codex',
       caption: 'Open OpenAI Codex in a terminal',
       icon: codexIcon,
-      execute: () => app.commands.execute('terminal:create-new', { initialCommand: 'codex\n' })
+      execute: () => runInNewTerminal('codex')
     });
 
     launcher.add({ command: CREATE_NEW, category: 'Other', rank: 1 });
