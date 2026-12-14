@@ -382,15 +382,23 @@ const plugin: JupyterFrontEndPlugin<void> = {
     palette.addItem({ command: SAVE_ACTIVE, category: 'Galyleo' });
     palette.addItem({ command: OPEN_HELP, category: 'Galyleo' });
 
+    const runInNewTerminal = async (command: string): Promise<void> => {
+      const widget = await commands.execute('terminal:create-new');
+      // 'terminal:create-new' has no way to pass an initial command, so send
+      // it as stdin once the terminal session exists; TerminalConnection
+      // queues sends until its websocket is actually connected.
+      (widget as any).content.session.send({
+        type: 'stdin',
+        content: [`${command}\r`]
+      });
+    };
+
     const OPEN_CLAUDE = 'galyleo:open-claude';
     commands.addCommand(OPEN_CLAUDE, {
       label: 'Claude Code',
       caption: 'Open Claude Code in a terminal',
       icon: claudeIcon,
-      execute: () =>
-        app.commands.execute('terminal:create-new', {
-          initialCommand: 'claude\n'
-        })
+      execute: () => runInNewTerminal('claude')
     });
 
     const OPEN_CODEX = 'galyleo:open-codex';
@@ -398,10 +406,7 @@ const plugin: JupyterFrontEndPlugin<void> = {
       label: 'Codex',
       caption: 'Open OpenAI Codex in a terminal',
       icon: codexIcon,
-      execute: () =>
-        app.commands.execute('terminal:create-new', {
-          initialCommand: 'codex\n'
-        })
+      execute: () => runInNewTerminal('codex')
     });
 
     launcher.add({ command: CREATE_NEW, category: 'Other', rank: 1 });
